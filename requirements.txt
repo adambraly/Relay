@@ -1,0 +1,5 @@
+PySide6-Essentials==6.11.3
+gallery-dl==1.32.22
+yt-dlp[default]==2026.12.12
+requests==2.34.2
+imageio-ffmpeg==0.8.2
