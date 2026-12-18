@@ -1,6 +1,6 @@
 # Relay
 
-Relay is a Windows desktop app for saving images, videos and albums from public links. Paste a link, choose a folder and press **Enter**. Relay can start downloading files while it reads the rest of an album.
+Relay is a Windows desktop app for downloading images and videos from **Cyberdrop**, **Gofile**, **Flickr**, **Imgur** and other sites. Paste a public link, choose a folder and press **Enter**.
 
 ![Relay's link field, folder picker and transfer list](docs/relay.png)
 
@@ -28,9 +28,16 @@ The sliders button opens settings for image or video filtering, separate album f
 
 ## Which links work?
 
-- **Goonbox** album links such as `https://goonbox.cr/a/ALBUM_ID` use the paginated album API. Files are requested with the site referrer. Individual image and user links use gallery-dl.
-- **Bunkr** album and individual file pages use gallery-dl's Bunkr extractor. Repeat the original page link if a temporary media link expires.
-- **Other galleries** include Cyberdrop, Gofile, EroMe, Flickr, Imgur and ImageBam. The [gallery-dl site list](https://gdl-org.github.io/docs/supportedsites.html) describes upstream URL patterns.
+Copy the public share link from the album or folder. Relay can start saving files while it reads the rest of the album.
+
+| Site | Link type | Example format |
+| --- | --- | --- |
+| Cyberdrop | Album | `https://cyberdrop.cr/a/ALBUM_ID` |
+| Gofile | Folder | `https://gofile.io/d/FOLDER_ID` |
+| Flickr | Album | `https://www.flickr.com/photos/USERNAME/albums/ALBUM_ID` |
+| Imgur | Album | `https://imgur.com/a/ALBUM_ID` |
+
+- **More galleries** include ImageBam and Reddit. See the [gallery-dl site list](https://gdl-org.github.io/docs/supportedsites.html) for other sites and link types. If a temporary media link expires, try the original page link again.
 - **Video pages** use [yt-dlp extractors](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) and bundled FFmpeg. Use individual video URLs. Only the first item of a playlist is requested. Live video is excluded. For sites such as YouTube, Relay detects an existing [supported Node or Deno runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS) on PATH. The ZIP does not include a JavaScript runtime.
 - **Direct files** include JPEG, PNG, WebP, GIF, AVIF, HEIC, MP4, MOV, WebM and MKV. HLS and DASH manifests use the video engine. Simple HTML pages can supply linked files and embedded images or videos. This may also pick up page graphics.
 
@@ -59,6 +66,6 @@ Pinned extractor versions are in `requirements.txt`. When hosts change, update a
 
 ## Credits and license
 
-Thanks to [Prezcot](https://github.com/Prezcot/goonbox-dl) for documenting Goonbox album downloads and to [ZeroHackz](https://github.com/ZeroHackz/BunkrDownloader-Portable) and [Lysagxra](https://github.com/Lysagxra/BunkrDownloader) for their work on Bunkr downloaders. [gallery-dl](https://github.com/mikf/gallery-dl) supplies the gallery extractors, including Bunkr. [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org/) handle video downloads and processing.
+[gallery-dl](https://github.com/mikf/gallery-dl) supplies the gallery extractors. [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [FFmpeg](https://ffmpeg.org/) handle video downloads and processing. Thanks to [Prezcot, ZeroHackz, Lysagxra and the Cyberdrop-DL contributors](CREDITS.md#design-and-implementation-references) for the projects that informed Relay's design.
 
 Relay's original source is available under the [MIT License](LICENSE). Dependencies retain their own licenses. See [Credits and third-party notices](CREDITS.md) for the complete acknowledgments and notes about distributing builds.
