@@ -4,7 +4,7 @@ import re
 import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.message import Message
 from pathlib import Path
 from queue import SimpleQueue
@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from .media import ext, kind, signature
+from .media import Media, ext, kind, signature
 from .sources import TIMEOUT, TRANSIENT, Stopped, checkpoint, resolve, session
 from .storage import Store, destination, transfer_key
 
@@ -23,6 +23,13 @@ class Settings:
     retries: int = 3
     mode: str = "All media"
     album_folders: bool = True
+
+
+@dataclass(frozen=True)
+class FailedFile:
+    item: Media
+    host: str
+    refresh: bool
 
 
 def describe(error):
@@ -152,16 +159,70 @@ class Batch:
         self.sessions = []
         self.seen = set()
         self.rows = 0
+        # Keep request details in memory only for failures, outside the UI events.
+        self.failed_files: dict[int, FailedFile] = {}
+        self.failed_links: dict[str, int] = {}
+        self._worker_failures = SimpleQueue()
+
+    def retry_failed(self, settings=None):
+        """Build a new run from the outstanding rows of a finished batch."""
+        options = self.options
+        if settings is not None:
+            options = replace(options, workers=settings.workers, retries=settings.retries)
+        batch = Batch(list(self.failed_links), self.root, self.database, options)
+        batch.rows = self.rows
+        if self.failed_links:
+            batch.seen = self.seen.copy()
+        batch.failed_files = self.failed_files.copy()
+        batch.failed_links = self.failed_links.copy()
+        return batch
 
     def start(self):
         self.thread = threading.Thread(target=self.run, name="Relay", daemon=True)
         self.thread.start()
 
-    def new_row(self, name, status, total=0, **fields):
-        self.rows += 1
-        update = Progress(self.events, self.rows)
+    def new_row(self, name, status, total=0, *, row=None, **fields):
+        if row is None:
+            self.rows += 1
+            row = self.rows
+        update = Progress(self.events, row)
         update(name=name, status=status, current=0, total=total, **fields)
         return update
+
+    def wait_for_slot(self, pending):
+        while len(pending) >= self.options.workers * 2:
+            done, _ = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
+            pending.difference_update(done)
+            checkpoint(self.stop)
+
+    def retry_files(self, pool, pending, store):
+        for row, failed in sorted(self.failed_files.items()):
+            checkpoint(self.stop)
+            self.wait_for_slot(pending)
+            item = failed.item
+            update = self.new_row(item.name, "Queued", item.size, row=row, host=failed.host)
+            try:
+                folder = destination(self.root, item.folder if self.options.album_folders else "")
+                if failed.refresh:
+                    update(status="Resolving")
+                    # Only accept the same file. Keep its original folder, name and resume key.
+                    for fresh in resolve(item.refresh_url, self.stop, self.options.retries):
+                        if fresh.identity == item.identity:
+                            item.url = fresh.url
+                            item.headers = fresh.headers
+                            item.cookies = fresh.cookies
+                            break
+                    else:
+                        raise ValueError("Could not renew this file's download link.")
+                key = transfer_key(folder, item)
+                pending.add(pool.submit(self.transfer, item, folder, key, store, update))
+                del self.failed_files[row]
+            except Stopped:
+                del self.failed_files[row]
+                update(status="Stopped")
+                raise
+            except Exception as exc:
+                update(status="Failed", error=describe(exc))
 
     def run(self):
         store = None
@@ -170,10 +231,16 @@ class Batch:
             store = Store(self.database)
             with ThreadPoolExecutor(max_workers=self.options.workers, thread_name_prefix="Media") as pool:
                 pending = set()
+                self.retry_files(pool, pending, store)
                 for url in self.urls:
                     checkpoint(self.stop)
                     host = urlsplit(url).hostname
                     self.events.put((0, {"listing": host}))
+                    # Reopen a source only when its listing failed. Reuse that error
+                    # row for the first new file and ignore previously discovered keys.
+                    slot = self.failed_links.pop(url, None)
+                    if slot is not None:
+                        self.new_row(host, "Resolving", row=slot)
                     found = False
                     try:
                         for item in resolve(url, self.stop, self.options.retries):
@@ -200,25 +267,40 @@ class Batch:
                             if key in self.seen:
                                 continue
                             self.seen.add(key)
-                            while len(pending) >= self.options.workers * 2:
-                                _, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
-                                checkpoint(self.stop)
-                            update = self.new_row(item.name, "Queued", total=item.size, host=host)
+                            self.wait_for_slot(pending)
+                            update = self.new_row(item.name, "Queued", total=item.size, host=host, row=slot)
+                            slot = None
                             pending.add(pool.submit(self.transfer, item, folder, key, store, update))
                         if not found:
                             raise ValueError("No matching media found. Check the link and media filter.")
+                        if slot is not None:
+                            self.new_row(host, "Skipped", row=slot)
                     except Stopped:
+                        if slot is not None:
+                            self.new_row(host, "Stopped", row=slot)
                         raise
                     except Exception as exc:
-                        self.new_row(host, "Failed", error=describe(exc))
+                        error = self.new_row(host, "Failed", row=slot, error=describe(exc))
+                        self.failed_links[url] = error.row
                 self.events.put((0, {"listing": ""}))
         except Stopped:
             pass
         except Exception as exc:
-            self.new_row("Destination or transfer error", "Failed", error=describe(exc))
+            if self.failed_files or self.failed_links:
+                for row, failed in self.failed_files.items():
+                    self.new_row(failed.item.name, "Failed", row=row, error=describe(exc))
+                for url, row in self.failed_links.items():
+                    self.new_row(urlsplit(url).hostname, "Failed", row=row, error=describe(exc))
+            else:
+                self.new_row("Destination or transfer error", "Failed", error=describe(exc))
         finally:
+            # The executor has joined. No worker can add more failures now.
+            while not self._worker_failures.empty():
+                row, failed = self._worker_failures.get()
+                self.failed_files[row] = failed
             for client in self.sessions:
                 client.close()
+            self.sessions.clear()
             if store:
                 store.close()
             self.events.put((0, {"done": True, "stopped": self.stop.is_set()}))
@@ -256,6 +338,13 @@ class Batch:
             if self.stop.is_set():
                 update(status="Stopped")
             else:
+                refresh = bool(
+                    item.refresh_url
+                    and isinstance(exc, requests.HTTPError)
+                    and exc.response is not None
+                    and exc.response.status_code in (401, 403, 404, 410)
+                )
+                self._worker_failures.put((update.row, FailedFile(item, update.latest["host"], refresh)))
                 update(status="Failed", error=describe(exc))
 
     def fetch(self, item, key, part, store, update):

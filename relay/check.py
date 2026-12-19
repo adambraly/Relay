@@ -70,6 +70,26 @@ def check():
                     assert len(rows) == 2 and all(row["status"] == expected for row in rows), rows
                 assert (out / "test.png").read_bytes() == (page / "test.png").read_bytes()
                 assert len(list(out.glob("*.mp4"))) == 1
+
+                # Keep both a saved and a skipped row on screen during a retry.
+                sample = (page / "test.png").read_bytes()
+                (page / "new.png").write_bytes(sample)
+                window.url.setText(f"{url}test.png {url}new.png {url}missing.png")
+                for button, expected in ((window.go, "Failed"), (window.retry, "Saved")):
+                    assert button.isVisible()
+                    button.click()
+                    assert not window.retry.isVisible()
+                    deadline = time.monotonic() + 10
+                    while window.batch is not None and time.monotonic() < deadline:
+                        app.processEvents()
+                        time.sleep(0.015)
+                    rows = window.model.rows
+                    assert [row["status"] for row in rows] == ["Skipped", "Saved", expected], rows
+                    assert window.retry.isVisible() == (expected == "Failed")
+                    if expected == "Failed":
+                        (page / "missing.png").write_bytes(sample)
+                assert "error" not in rows[2]
+                assert (out / "missing.png").read_bytes() == sample
             finally:
                 server.shutdown()
                 window.close()

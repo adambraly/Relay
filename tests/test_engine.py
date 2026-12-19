@@ -161,6 +161,54 @@ def test_no_fake_files(host, tmp_path):
     assert not list((tmp_path / "files").glob("*.png"))
 
 
+def test_retry_resumes_partial_and_leaves_saved_file_alone(host, tmp_path):
+    root, runs, ranges = host
+    batch = Batch([root + "/ok.png", root + "/cut.png"], tmp_path, tmp_path / "state", Settings(retries=0))
+    batch.run()
+    assert [r["status"] for r in result(batch)] == ["Saved", "Failed"]
+    (tmp_path / "ok.png").write_bytes(b"changed after saving")
+    again = batch.retry_failed()
+    again.run()
+    changes = result(again)
+    assert len(changes) == 1 and changes[0]["status"] == "Saved"
+    assert runs == {"/ok.png": 1, "/cut.png": 2}
+    assert ranges[-1] == ("/cut.png", "bytes=131072-")
+    assert (tmp_path / "ok.png").read_bytes() == b"changed after saving"
+    assert (tmp_path / "cut.png").read_bytes() == PNG
+
+
+def test_retry_renews_only_the_expired_file(host, tmp_path, monkeypatch):
+    from relay import engine
+    from relay.media import Media
+
+    root, runs, _ = host
+    calls = []
+
+    def resolve_link(url, *args):
+        calls.append(url)
+        if url == root + "/album":
+            yield Media(root + "/ok.png")
+            yield Media(
+                root + "/error.png", "original.png", "test", identity="file1", refresh_url=root + "/file"
+            )
+        elif url == root + "/file":
+            yield Media(root + "/wrong.png", identity="file2")
+            yield Media(root + "/fresh.png", identity="file1")
+
+    monkeypatch.setattr(engine, "resolve", resolve_link)
+    batch = Batch([root + "/album"], tmp_path, tmp_path / "state")
+    batch.run()
+    again = batch.retry_failed()
+    again.run()
+    assert result(again)[0]["status"] == "Saved"
+    assert calls == [root + "/album", root + "/file"]
+    assert (tmp_path / "test" / "original.png").read_bytes() == PNG
+    repeat = Batch([root + "/album"], tmp_path, tmp_path / "state")
+    repeat.run()
+    assert [r["status"] for r in result(repeat)] == ["Skipped", "Skipped"]
+    assert runs == {"/ok.png": 1, "/error.png": 1, "/fresh.png": 1}
+
+
 def test_names_and_input():
     assert clean("..\\foo:bar") == "_foo_bar"
     assert clean("NUL.txt") == "_NUL.txt"

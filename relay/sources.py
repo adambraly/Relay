@@ -3,7 +3,7 @@
 import logging
 import re
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 
@@ -97,6 +97,7 @@ def goonbox(code, stop, retries):
                     int(row.get("size_bytes") or 0),
                     f"goonbox:{key}",
                     {"Referer": root},
+                    refresh_url=root + "img/" + quote(str(key), safe="") if row.get("encoded_id") else "",
                 )
             page += 1
 
@@ -167,10 +168,14 @@ def gallery(source, stop, visited, depth=0):
                 }
             )
             identity = ""
+            refresh_url = ""
             if source.category == "bunkr" and data.get("id_url"):
                 identity = "bunkr:" + str(data["id_url"])
+                if data.get("slug"):
+                    refresh_url = source.root + "/f/" + quote(data["slug"], safe="")
             if source.category == "goonbox" and data.get("encoded_id"):
                 identity = "goonbox:" + str(data["encoded_id"])
+                refresh_url = source.root + "/img/" + quote(str(data["encoded_id"]), safe="")
             size = data.get("size_bytes") or data.get("size") or 0
             yield Media(
                 link,
@@ -181,6 +186,7 @@ def gallery(source, stop, visited, depth=0):
                 headers,
                 source.session.cookies.copy(),
                 stream or ext(basename(link)) in STREAMS,
+                refresh_url=refresh_url,
             )
         if log.errors:
             raise ValueError(f"{len(log.errors)} extraction error(s). {log.errors[0]}")

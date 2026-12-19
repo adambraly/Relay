@@ -45,6 +45,7 @@ class Window(QWidget):
             cfg.value("album_folders", True, bool),
         )
         self.batch = None
+        self.failed_batch = None
         self.closing = False
         self.model = Transfers()
         self.timer = QTimer(self)
@@ -109,10 +110,15 @@ class Window(QWidget):
         tools.addStretch()
         self.summary = label("")
         tools.addWidget(self.summary)
-        self.retry = button(" Retry", "retry", self.start, "ghost", ACCENT, 30)
+        self.retry = button(" Retry failed", "retry", self.retry_failed, "ghost", ACCENT, 30)
+        self.retry.setToolTip("Retry only failed rows in their original folders")
+        self.resume = button(" Resume", "retry", self.start, "ghost", ACCENT, 30)
+        self.resume.setToolTip("Recheck the original links and resume interrupted transfers")
         self.clear = button(" Clear", "clear", self.reset, "ghost", DIM, 30)
         self.clear.hide()
         self.retry.hide()
+        self.resume.hide()
+        tools.addWidget(self.resume)
         tools.addWidget(self.retry)
         tools.addWidget(self.clear)
         main.addLayout(tools)
@@ -184,7 +190,9 @@ class Window(QWidget):
 
     def edited(self):
         if not self.batch:
+            self.failed_batch = None
             self.retry.hide()
+            self.resume.hide()
             self.message("Ready")
 
     def focus_link(self):
@@ -224,12 +232,14 @@ class Window(QWidget):
             self.message("Folder unavailable. New folders are created when the download starts.", RED)
 
     def reset(self):
+        self.failed_batch = None
         self.model.reset()
         self.count.setText("0")
         self.summary.clear()
         self.stack.setCurrentIndex(0)
         self.clear.hide()
         self.retry.hide()
+        self.resume.hide()
         self.message("Ready")
         self.focus_link()
 
@@ -264,15 +274,28 @@ class Window(QWidget):
             self.message(str(exc), RED)
             return
         self.reset()
-        self.batch = batch
         self.config.setValue("folder", str(batch.root))
         self.config.sync()
+        self.begin(batch, "Reading links…")
+
+    def retry_failed(self):
+        if self.batch or not self.failed_batch:
+            return
+        batch = self.failed_batch.retry_failed(self.settings)
+        self.failed_batch = None
+        self.retry.hide()
+        self.resume.hide()
+        self.clear.hide()
+        self.begin(batch, "Retrying failed transfers…")
+
+    def begin(self, batch, message):
+        self.batch = batch
         self.busy(True)
         self.stack.setCurrentIndex(1)
         self.received = 0
         self.last = monotonic()
         self.listing = ""
-        self.message("Reading links…", ACCENT)
+        self.message(message, ACCENT)
         self.batch.start()
         self.timer.start()
 
@@ -298,7 +321,9 @@ class Window(QWidget):
         stats = Counter(row["status"] for row in rows)
         self.summary.setText(
             "   ·   ".join(
-                f"{stats[s]} {s.lower()}" for s in ("Saved", "Skipped", "Filtered", "Failed") if stats[s]
+                f"{stats[s]} {s.lower()}"
+                for s in ("Saved", "Skipped", "Filtered", "Stopped", "Failed")
+                if stats[s]
             )
         )
         now = monotonic()
@@ -308,17 +333,20 @@ class Window(QWidget):
             self.last = now
         if end:
             self.timer.stop()
+            if self.batch.failed_files or self.batch.failed_links:
+                self.failed_batch = self.batch
+                self.retry.show()
             self.batch = None
             self.busy(False)
             self.speed.clear()
             self.clear.show()
-            if end["stopped"]:
+            if end["stopped"] or stats["Stopped"]:
                 self.message("Stopped. Download again to resume.", ACCENT)
-                self.retry.show()
+                if not self.failed_batch:
+                    self.resume.show()
             elif stats["Failed"]:
                 error = next(row["error"] for row in rows if row["status"] == "Failed")
                 self.message(error, RED)
-                self.retry.show()
             else:
                 self.message("Finished")
             self.focus_link()

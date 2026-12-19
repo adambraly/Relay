@@ -1,6 +1,7 @@
 """Verify transfer scheduling, folder scope and link selection without remote downloads."""
 
 import threading
+from collections import Counter
 
 import pytest
 
@@ -101,3 +102,95 @@ def test_filter_and_duplicates(tmp_path, monkeypatch, mode, expected):
 def test_gallery_routing(monkeypatch, url, category):
     monkeypatch.setattr(sources, "gallery", lambda source, *args: iter([source.category]))
     assert list(sources.resolve(url, threading.Event(), 0)) == [category]
+
+
+def collect_rows(batch):
+    batch.run()
+    rows = {}
+    while not batch.events.empty():
+        number, row = batch.events.get()
+        if number:
+            rows[number] = row
+    return rows
+
+
+def test_retry_only_failed_with_original_row_numbers(monkeypatch, tmp_path):
+    # A large gallery with repeated filenames. Completed rows must never even
+    # reach the local file check, including on the second manual retry.
+    album = "https://example.org/album"
+    items = [Media(f"https://cdn.test/{i}.png", "same.png", "album") for i in range(142)]
+    calls = []
+    attempted = []
+    failed = set(range(122, 142))
+    ids = {item.identity: i for i, item in enumerate(items)}
+
+    def listing(url, *args):
+        calls.append(url)
+        yield from items
+
+    def transfer(self, item, folder, key, store, update):
+        index = ids[item.identity]
+        attempted.append(index)
+        assert folder == tmp_path / "album"
+        if index < 122:
+            update(status="Saved" if index < 8 else "Skipped")
+        else:
+            original(self, item, folder, key, store, update)
+
+    def fetch(self, item, key, part, *args):
+        if ids[item.identity] in failed:
+            raise OSError("Unavailable")
+        part.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 16)
+        return item.name
+
+    original = engine.Batch.transfer
+    monkeypatch.setattr(engine, "resolve", listing)
+    monkeypatch.setattr(engine.Batch, "transfer", transfer)
+    monkeypatch.setattr(engine.Batch, "fetch", fetch)
+    batch = engine.Batch([album], tmp_path, tmp_path / "state")
+    rows = collect_rows(batch)
+    assert Counter(r["status"] for r in rows.values()) == {"Saved": 8, "Skipped": 114, "Failed": 20}
+    attempted.clear()
+    failed = {130, 135}
+    again = batch.retry_failed(engine.Settings(workers=2, mode="Videos", album_folders=False))
+    changes = collect_rows(again)
+    assert sorted(attempted) == list(range(122, 142))
+    assert sorted(changes) == list(range(123, 143))
+    assert again.options.workers == 2 and again.options.mode == "All media"
+    rows.update(changes)
+    attempted.clear()
+    failed.clear()
+    last = again.retry_failed()
+    changes = collect_rows(last)
+    assert sorted(attempted) == [130, 135]
+    assert sorted(changes) == [131, 136]
+    rows.update(changes)
+    assert Counter(r["status"] for r in rows.values()) == {"Saved": 28, "Skipped": 114}
+    assert not last.failed_files and not last.failed_links
+    assert calls == [album]
+
+
+def test_retry_incomplete_page_skips_known_files(monkeypatch, tmp_path):
+    one, two = "https://example.org/a", "https://example.org/b"
+    calls = []
+
+    def resolve(url, *args):
+        calls.append(url)
+        yield Media(url + "/first.jpg")
+        if url == two:
+            if calls.count(two) == 1:
+                raise ValueError("Page two unavailable")
+            yield Media(url + "/second.jpg")
+            yield Media(url + "/third.jpg")
+
+    monkeypatch.setattr(engine, "resolve", resolve)
+    monkeypatch.setattr(engine.Batch, "transfer", lambda *args: args[-1](status="Saved"))
+    batch = engine.Batch([one, two], tmp_path, tmp_path / "state")
+    rows = collect_rows(batch)
+    assert rows[3]["status"] == "Failed"
+    again = batch.retry_failed()
+    updates = collect_rows(again)
+    assert calls == [one, two, two]
+    assert {i: r["name"] for i, r in updates.items()} == {3: "second.jpg", 4: "third.jpg"}
+    assert all("error" not in row for row in updates.values())
+    assert not again.failed_links

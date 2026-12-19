@@ -113,6 +113,8 @@ class Media:
     headers: dict = field(default_factory=dict)
     cookies: object = None
     video: bool = False
+    # A single-file page can renew a signed link without rereading its album.
+    refresh_url: str = ""
 
     def __post_init__(self):
         self.url = web_url(self.url)
