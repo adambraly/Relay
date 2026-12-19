@@ -22,6 +22,8 @@ On subsequent launches, run only the last command. To make a portable Windows ap
 2. Choose **Browse** or enter an absolute destination under **Save to**. Relay remembers the last folder.
 3. Press **Enter** or click **Download**. Double-click a saved file in Transfers to open its folder. Double-click a failed row for the full error.
 
+Click **File**, **Status**, **Progress** or **Size** to sort the transfer list. Click the same header again to reverse the order and a third time to restore the original order. Sorting updates as transfers run and leaves the download queue unchanged.
+
 **Retry failed** retries only the failed rows in place. Saved, skipped and filtered files stay untouched. If a page failed to load, Relay retries that page and ignores files it already listed. You can retry again if some files still fail.
 
 **Stop** keeps partial downloads. **Download** checks the full batch again and resumes partial files when possible. **Ctrl+L** selects the link field. **Clear** clears the table and leaves files on disk. Editing the links or destination, clearing the table or closing Relay ends the current retry session.

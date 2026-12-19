@@ -22,7 +22,19 @@ from PySide6.QtWidgets import (
 from .art import ACCENT, DIM, EMPTY, GREEN, LOGO, RED, app_icon, icon, render
 from .engine import Batch, Settings
 from .media import parse_links
-from .widgets import CSS, Bar, Field, Transfers, amount, button, label, layout, preferences, sites
+from .widgets import (
+    CSS,
+    Bar,
+    Field,
+    TransferOrder,
+    Transfers,
+    amount,
+    button,
+    label,
+    layout,
+    preferences,
+    sites,
+)
 
 
 class Window(QWidget):
@@ -142,7 +154,7 @@ class Window(QWidget):
         empty.addStretch()
         self.stack.addWidget(placeholder)
         self.table = QTableView()
-        self.table.setModel(self.model)
+        self.table.setModel(TransferOrder(self.model, self.table))
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.setSelectionBehavior(QTableView.SelectRows)
@@ -150,6 +162,11 @@ class Window(QWidget):
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
         header = self.table.horizontalHeader()
+        header.setSortIndicator(-1, Qt.AscendingOrder)
+        header.setSortIndicatorClearable(True)
+        header.setHighlightSections(False)
+        header.viewport().setCursor(Qt.PointingHandCursor)
+        self.table.setSortingEnabled(True)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setSectionResizeMode(QHeaderView.Fixed)
         header.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -212,7 +229,7 @@ class Window(QWidget):
         self.config.sync()
 
     def details(self, index):
-        row = self.model.rows[index.row()]
+        row = index.data(Qt.UserRole)
         if row.get("error"):
             dialog = QMessageBox(self)
             dialog.setWindowTitle("Download failed")

@@ -13,6 +13,7 @@ from threading import Thread
 def check():
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from gallery_dl import extractor
+    from PySide6.QtCore import Qt
     from yt_dlp.extractor import gen_extractor_classes
 
     from .video import ffmpeg
@@ -75,6 +76,7 @@ def check():
                 sample = (page / "test.png").read_bytes()
                 (page / "new.png").write_bytes(sample)
                 window.url.setText(f"{url}test.png {url}new.png {url}missing.png")
+                window.table.sortByColumn(1, Qt.AscendingOrder)
                 for button, expected in ((window.go, "Failed"), (window.retry, "Saved")):
                     assert button.isVisible()
                     button.click()
@@ -85,8 +87,11 @@ def check():
                         time.sleep(0.015)
                     rows = window.model.rows
                     assert [row["status"] for row in rows] == ["Skipped", "Saved", expected], rows
+                    visible = window.table.model()
+                    assert [visible.index(i, 1).data() for i in range(3)] == [expected, "Saved", "Skipped"]
                     assert window.retry.isVisible() == (expected == "Failed")
                     if expected == "Failed":
+                        assert visible.index(0, 0).data() == "missing.png"
                         (page / "missing.png").write_bytes(sample)
                 assert "error" not in rows[2]
                 assert (out / "missing.png").read_bytes() == sample

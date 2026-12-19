@@ -1,4 +1,13 @@
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QRectF, QSize, Qt, QUrl
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QCollator,
+    QModelIndex,
+    QRectF,
+    QSize,
+    QSortFilterProxyModel,
+    Qt,
+    QUrl,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QPainter
 from PySide6.QtWidgets import (
     QApplication,
@@ -57,7 +66,9 @@ QTableView, QTableCornerButton::section { gridline-color:transparent; outline:0;
 QTableView::item { border-bottom:1px solid #282933; padding:0 9px; font-size:13px; }
 QTableView::item:hover { background:#1f2028; }
 QHeaderView { background:#1c1d24; border:0; }
-QHeaderView::section { background:#1c1d24; color:#a4a7b6; border:0; border-bottom:1px solid #2b2c35; padding:8px 12px; font-size:12px; font-weight:600; }
+QHeaderView::section { background:#1c1d24; color:#a4a7b6; border:0; border-bottom:1px solid #2b2c35; border-right:1px solid #30313b; padding:8px 12px; font-size:12px; font-weight:600; }
+QHeaderView::section:last { border-right:0; }
+QHeaderView::section:hover { background:#282935; color:#e9e9ef; }
 QScrollBar:vertical { background:#16171c; width:11px; }
 QScrollBar::handle:vertical { background:#3f414e; border-radius:4px; min-height:30px; margin:2px; }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
@@ -151,6 +162,14 @@ def amount(n):
         n /= 1024
 
 
+def progress(row):
+    return min(1, row["current"] / row["total"]) if row["total"] else None
+
+
+def size_bytes(row):
+    return row["total"] or row["current"] or None
+
+
 class Transfers(QAbstractTableModel):
     headers = ("File", "Status", "Progress", "Size")
 
@@ -173,21 +192,25 @@ class Transfers(QAbstractTableModel):
             self.dataChanged.emit(self.index(index, 0), self.index(index, 3))
 
     def rowCount(self, parent=QModelIndex()):
-        return len(self.rows)
+        return 0 if parent.isValid() else len(self.rows)
 
     def columnCount(self, parent=QModelIndex()):
-        return 4
+        return 0 if parent.isValid() else len(self.headers)
 
     def headerData(self, section, orientation, role):
         if role == Qt.DisplayRole and orientation == Qt.Horizontal:
             return self.headers[section]
+        if role == Qt.ToolTipRole and orientation == Qt.Horizontal:
+            return "Click to sort, click again to reverse, then click to restore the original order."
 
     def data(self, index, role):
         row = self.rows[index.row()]
         col = index.column()
         status = row["status"]
+        if role == Qt.UserRole:
+            return row
         if role == Qt.DisplayRole:
-            size = row["total"] or row["current"]
+            size = size_bytes(row)
             return (row["name"], status, "", amount(size) if size else "—")[col]
         if role == Qt.ToolTipRole:
             return row.get("error") or row.get("path") or row["name"]
@@ -201,12 +224,36 @@ class Transfers(QAbstractTableModel):
             return icon("video" if kind(ext(row["name"])) == "Videos" else "photo", ACCENT)
 
 
+class TransferOrder(QSortFilterProxyModel):
+    """Sort the view while keeping the engine's row numbers stable."""
+
+    def __init__(self, source, parent):
+        super().__init__(parent)
+        self.names = QCollator()
+        self.names.setCaseSensitivity(Qt.CaseInsensitive)
+        self.names.setNumericMode(True)
+        self.setSourceModel(source)
+
+    def lessThan(self, left, right):
+        rows = self.sourceModel().rows
+        a, b = rows[left.row()], rows[right.row()]
+        if left.column() == 0:
+            return self.names.compare(a["name"], b["name"]) < 0
+        if left.column() == 1:
+            return a["status"] < b["status"]
+        value = progress if left.column() == 2 else size_bytes
+        x, y = value(a), value(b)
+        if x is None or y is None:
+            # Qt swaps the operands for descending order. Keep unknowns last either way.
+            return (x is not None) if self.sortOrder() == Qt.AscendingOrder else (y is not None)
+        return x < y
+
+
 class Bar(QStyledItemDelegate):
     def paint(self, painter, option, index):
         super().paint(painter, option, index)
-        row = index.model().rows[index.row()]
-        total, current = row["total"], row["current"]
-        fraction = min(1, current / total) if total else 0
+        row = index.data(Qt.UserRole)
+        fraction = progress(row)
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         rect = option.rect.adjusted(12, 0, -12, 0)
@@ -221,7 +268,11 @@ class Bar(QStyledItemDelegate):
             bar.setWidth(bar.width() * fraction)
             painter.drawRoundedRect(bar, 2.5, 2.5)
         painter.setPen(QColor(DIM))
-        painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, f"{int(fraction * 100)}%" if total else "—")
+        painter.drawText(
+            rect,
+            Qt.AlignRight | Qt.AlignVCenter,
+            f"{int(fraction * 100)}%" if fraction is not None else "—",
+        )
         painter.restore()
 
 
