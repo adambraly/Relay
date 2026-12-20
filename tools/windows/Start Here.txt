@@ -1,0 +1,22 @@
+Relay for Windows 10 and 11 (64-bit)
+
+1. Extract the entire ZIP. Double-click Relay.exe.
+2. Choose "Set up and open". Allow about 137 MB for the first download.
+   Relay verifies each package from Python.org and PyPI before unpacking it.
+   No separate Python installation or administrator access is needed.
+3. Paste a public link, choose a folder and click Download.
+
+Open Relay.exe again for future sessions. Keep it wherever you prefer.
+You can paste multiple links, one per line. Click a column header to sort
+transfers or click Retry failed to retry only outstanding failures.
+
+The runtime is stored in %LOCALAPPDATA%\Relay\runtime. To remove it, close
+Relay and delete that runtime folder. Your settings and transfer index are
+stored separately in %LOCALAPPDATA%\Relay. Your downloads stay where you
+saved them.
+
+Use media you have permission to save. Some sites restrict downloads or
+require sign-in. See docs for credits and licensing.
+
+Source and help
+https://github.com/adambraly/Relay

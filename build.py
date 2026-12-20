@@ -5,6 +5,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from argparse import ArgumentParser
 from importlib import metadata
 from pathlib import Path
 
@@ -77,9 +78,17 @@ def notices():
 
 
 def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--release", action="store_true", help="Build the public Windows launcher ZIP")
+    args = parser.parse_args()
     os.chdir(ROOT)
     BUILD.mkdir(exist_ok=True)
     make_icon()
+    if args.release:
+        from tools.release import package
+
+        package(BUILD / "relay.ico")
+        return
     shutil.copy2(get_ffmpeg_exe(), BUILD / "ffmpeg.exe")
     subprocess.run(
         [

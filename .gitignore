@@ -16,3 +16,5 @@ relay-check.log
 preferences.ini
 cookies.txt
 .relay-*
+**/runtime/
+*.pdb

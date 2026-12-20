@@ -29,8 +29,10 @@ Relay runs on [CPython](https://www.python.org/psf/license/). Thanks to [PyInsta
 
 ## Source and packaged builds
 
-This repository distributes Relay source. The requirements files identify dependencies installed separately. Relay's MIT grant covers the original Relay material only.
+The repository contains the source for Relay and its Windows launcher. Relay's MIT grant covers the original Relay material only.
 
-Local Windows builds include this file, the project license, package notices and FFmpeg's build information. The [GPL v3](notices/GPL-3.0-only.txt) and [LGPL v3](notices/LGPL-3.0-only.txt) texts come from the [SPDX License List](https://github.com/spdx/license-list-data/tree/main/text).
+The GitHub release ZIP includes the launcher, Relay code, a start guide and these notices. First-time setup obtains the [Python 3.14.11 Windows embeddable package](https://www.python.org/downloads/release/python-31411/) and the libraries listed in the runtime lock directly from their publishers. The downloaded files keep their upstream licenses. The launcher uses the Windows .NET Framework.
+
+Local PyInstaller builds include this file, the project license, package notices and FFmpeg's build information. The [GPL v3](notices/GPL-3.0-only.txt) and [LGPL v3](notices/LGPL-3.0-only.txt) texts come from the [SPDX License List](https://github.com/spdx/license-list-data/tree/main/text).
 
 Before redistributing a combined build, review license compatibility, corresponding source and any relinking requirements for the exact components. In particular, gallery-dl uses GPL v2 only and Requests uses Apache 2.0. See the [Apache Software Foundation's compatibility discussion](https://www.apache.org/licenses/GPL-compatibility.html), [Qt's LGPL guidance](https://www.qt.io/development/open-source-lgpl-obligations) and [FFmpeg's distribution notes](https://ffmpeg.org/legal.html). The local packaging script does not assemble a corresponding-source distribution.
