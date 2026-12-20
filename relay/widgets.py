@@ -355,7 +355,7 @@ def sites(parent):
     for name, body, link in (
         (
             "Albums and galleries",
-            "Goonbox, Bunkr, Cyberdrop, Gofile, EroMe, Flickr, Imgur, ImageBam, Reddit and more.",
+            "Flickr, Imgur, Unsplash, Pexels, ArtStation, Pinterest, Reddit, Gofile, Cyberdrop, ImageBam and Bunkr.",
             "https://gdl-org.github.io/docs/supportedsites.html",
         ),
         (

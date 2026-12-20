@@ -97,6 +97,10 @@ def test_filter_and_duplicates(tmp_path, monkeypatch, mode, expected):
         ("https://imgur.com/a/abcdefg", "imgur"),
         ("https://goonbox.cr/img/example", "goonbox"),
         ("https://www.flickr.com/photos/demo/albums/12345", "flickr"),
+        ("https://unsplash.com/collections/12345/landscapes", "unsplash"),
+        ("https://www.pexels.com/collections/landscapes-a1b2c3/", "pexels"),
+        ("https://www.artstation.com/demo/albums/12345", "artstation"),
+        ("https://www.pinterest.com/demo/landscapes/", "pinterest"),
     ],
 )
 def test_gallery_routing(monkeypatch, url, category):
